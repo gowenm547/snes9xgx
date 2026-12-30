@@ -226,6 +226,7 @@ preparePrefsData ()
 	createXMLSetting("videoBilinearFilter", "Bilinear Filtering", BtoStr(EmuSettings.videoBilinearFilter));
 	createXMLSetting("videoHardwareSoften", "Hardware Soften", toStr(EmuSettings.videoHardwareSoften));
 	createXMLSetting("videoScanlines", "Scanlines", BtoStr(EmuSettings.videoScanlines));
+	createXMLSetting("videoScanlineStyle", "Scanline Style", toStr(EmuSettings.videoScanlineStyle));
 	createXMLSetting("videoUpscalingFilter", "Upscaling Filter Method", toStr(EmuSettings.videoUpscalingFilter));
 	createXMLSetting("videoZoomHor", "Horizontal Zoom Level", FtoStr(EmuSettings.videoZoomHor));
 	createXMLSetting("videoZoomVert", "Vertical Zoom Level", FtoStr(EmuSettings.videoZoomVert));
@@ -438,6 +439,7 @@ decodePrefsData ()
 	loadXMLSetting(&EmuSettings.videoHardwareSoften, "videoHardwareSoften");
 	loadXMLSetting(&EmuSettings.videoUpscalingFilter, "videoUpscalingFilter");
 	loadXMLSetting(&EmuSettings.videoScanlines, "videoScanlines");
+	loadXMLSetting(&EmuSettings.videoScanlineStyle, "videoScanlineStyle");
 	loadXMLSetting(&EmuSettings.videoZoomHor, "videoZoomHor");
 	loadXMLSetting(&EmuSettings.videoZoomVert, "videoZoomVert");
 	loadXMLSetting(&EmuSettings.videoXshift, "videoXshift");
@@ -521,6 +523,8 @@ void FixInvalidSettings()
 		EmuSettings.controller = CTRL_PAD2;
 	if(!(EmuSettings.videoHardwareSoften >= VIDEO_HW_SOFTEN_OFF && EmuSettings.videoHardwareSoften < VIDEO_HW_SOFTEN_LENGTH))
 		EmuSettings.videoHardwareSoften = VIDEO_HW_SOFTEN_AUTO;
+	if(!(EmuSettings.videoScanlineStyle >= SCANLINE_STYLE_CLASSIC && EmuSettings.videoScanlineStyle < SCANLINE_STYLE_LENGTH))
+		EmuSettings.videoScanlineStyle = SCANLINE_STYLE_CLASSIC;
 	if(!(EmuSettings.videoAspectRatioCorrection >= VIDEO_ASPECT_RATIO_CORRECTION_NONE && EmuSettings.videoAspectRatioCorrection < VIDEO_ASPECT_RATIO_CORRECTION_LENGTH))
 		EmuSettings.videoAspectRatioCorrection = VIDEO_ASPECT_RATIO_CORRECTION_NONE;
 	if(!(EmuSettings.videoMode >= VIDEOMODE_AUTO && EmuSettings.videoMode < VIDEOMODE_LENGTH))
@@ -623,6 +627,7 @@ void DefaultSettings()
 	EmuSettings.videoBilinearFilter = false;
 	EmuSettings.videoHardwareSoften = VIDEO_HW_SOFTEN_SHARP;
 	EmuSettings.videoScanlines = false;
+	EmuSettings.videoScanlineStyle = SCANLINE_STYLE_CLASSIC;
 #if defined(HW_RVL) || defined(HW_DOL)
 	EmuSettings.videoUpscalingFilter = UPSCALE_NONE;
 #elif defined(__WIIU__) || defined(__SWITCH__) || defined(__linux__)

@@ -29,6 +29,7 @@ class OgcEmulatorVideo : public EmulatorVideoDriver
 		void configureOriginalModeTables(GXRModeObj* baseMode);
 		void initScanlineTexture();
 		void setupScanlineFilterTEV();
+		void setupCrtScanlineTEV();
 		bool shouldApplyScanlines();
 		void drawInit();
 		void drawSquare();

@@ -36,6 +36,20 @@ static unsigned char texturemem[TEXTUREMEM_SIZE] ATTRIBUTE_ALIGN (32);
 static unsigned char scanline_tex_data[32] ATTRIBUTE_ALIGN (32);
 static GXTexObj texobj;
 static GXTexObj scanlineTexObj;
+
+// How the GPU draws each scanline style.
+//   gap:   brightness left in the gap between lines where the picture is black (0-255)
+//   bloom: how far the gap closes as the picture reaches full brightness (0-255)
+// A CRT's beam widens as it gets brighter, so bright areas have thin gaps and dark areas wide
+// ones. The gap is worked out for red, green and blue separately, as on a real tube.
+struct ScanlineStyle { u8 gap; u8 bloom; };
+
+static const ScanlineStyle scanlineStyles[SCANLINE_STYLE_LENGTH] = {
+	{ 0xA0,   0 },	// Classic
+	{  178, 166 },	// CRT Light
+	{  128, 140 },	// CRT Medium
+	{   77, 128 },	// CRT Dark
+};
 static Mtx view;
 static Mtx modelView;
 static int vwidth, vheight, oldvwidth, oldvheight;
@@ -290,9 +304,10 @@ void OgcEmulatorVideo::configureOriginalModeTables(GXRModeObj* baseMode)
 void OgcEmulatorVideo::initScanlineTexture()
 {
 	// GX_TF_I8 represents one byte per pixel.
-	// We create an 8x4 tile: Rows 0 and 2 are white (0xFF), Rows 1 and 3 are dark (0xA0).
+	// We create an 8x4 tile: Rows 0 and 2 are white (0xFF), Rows 1 and 3 are dark.
+	const u8 gap = scanlineStyles[EmuSettings.videoScanlineStyle].gap;
 	for (int y = 0; y < 4; y++) {
-		u8 intensity = (y % 2 == 0) ? 0xFF : 0xA0; // 0xA0 controls the scanline darkness
+		u8 intensity = (y % 2 == 0) ? 0xFF : gap; // gap controls the scanline darkness
 		for (int x = 0; x < 8; x++) {
 			scanline_tex_data[y * 8 + x] = intensity;
 		}
@@ -327,6 +342,11 @@ void OgcEmulatorVideo::setupScanlineFilterTEV()
 	GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
 	GX_SetTexCoordGen(GX_TEXCOORD1, GX_TG_MTX2x4, GX_TG_TEX1, GX_IDENTITY);
 
+	if(EmuSettings.videoScanlineStyle != SCANLINE_STYLE_CLASSIC) {
+		setupCrtScanlineTEV();
+		return;
+	}
+
 	// --- STAGE 0: Sample the Game Screen ---
 	GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
 	GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_TEXC);
@@ -346,6 +366,54 @@ void OgcEmulatorVideo::setupScanlineFilterTEV()
 	// Configure Stage 1 Alpha path (Pass-through blend)
 	GX_SetTevAlphaIn(GX_TEVSTAGE1, GX_CA_ZERO, GX_CA_APREV, GX_CA_TEXA, GX_CA_ZERO);
 	GX_SetTevAlphaOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+}
+
+/****************************************************************************
+ * setupCrtScanlineTEV
+ *
+ * Scanlines that close up as the picture gets brighter:
+ *
+ *   mask = scanline + (1 - scanline) * (picture * bloom)
+ *   out  = picture * mask
+ *
+ * On a lit line scanline is 1, so mask is 1 and the picture is untouched. This
+ * runs entirely on the GPU, in 4 TEV stages, and costs the CPU nothing.
+ * TEV formula for every stage: d + ((1 - c) * a + c * b)
+ ***************************************************************************/
+void OgcEmulatorVideo::setupCrtScanlineTEV()
+{
+	const u8 bloom = scanlineStyles[EmuSettings.videoScanlineStyle].bloom;
+	GXColor bloomColor = { bloom, bloom, bloom, 255 };
+
+	GX_SetNumTevStages(4);
+	GX_SetTevKColor(GX_KCOLOR0, bloomColor);
+
+	// --- STAGE 0: Sample the game screen, and keep it in REG0 ---
+	GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+	GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_TEXC);
+	GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG0);
+	GX_SetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_TEXA);
+	GX_SetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+	// --- STAGE 1: picture * bloom ---
+	GX_SetTevOrder(GX_TEVSTAGE1, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+	GX_SetTevKColorSel(GX_TEVSTAGE1, GX_TEV_KCSEL_K0);
+	GX_SetTevColorIn(GX_TEVSTAGE1, GX_CC_ZERO, GX_CC_C0, GX_CC_KONST, GX_CC_ZERO);
+
+	// --- STAGE 2: Blend from the scanline towards 1 by that amount ---
+	GX_SetTevOrder(GX_TEVSTAGE2, GX_TEXCOORD1, GX_TEXMAP1, GX_COLORNULL);
+	GX_SetTevColorIn(GX_TEVSTAGE2, GX_CC_TEXC, GX_CC_ONE, GX_CC_CPREV, GX_CC_ZERO);
+
+	// --- STAGE 3: Multiply the picture by the result ---
+	GX_SetTevOrder(GX_TEVSTAGE3, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+	GX_SetTevColorIn(GX_TEVSTAGE3, GX_CC_ZERO, GX_CC_C0, GX_CC_CPREV, GX_CC_ZERO);
+
+	// Stages 1-3 share the same output settings, and pass the game screen's alpha through
+	for (int stage = GX_TEVSTAGE1; stage <= GX_TEVSTAGE3; stage++) {
+		GX_SetTevColorOp(stage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+		GX_SetTevAlphaIn(stage, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
+		GX_SetTevAlphaOp(stage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+	}
 }
 
 bool OgcEmulatorVideo::shouldApplyScanlines()

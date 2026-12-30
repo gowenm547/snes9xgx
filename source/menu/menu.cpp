@@ -3863,7 +3863,19 @@ static int MenuSettingsVideo()
 #endif
 
 			case 5:
+#if defined(HW_RVL) || defined(HW_DOL)
+				// Off, then each style in turn, then back to Off
+				if(!EmuSettings.videoScanlines) {
+					EmuSettings.videoScanlines = true;
+					EmuSettings.videoScanlineStyle = SCANLINE_STYLE_CLASSIC;
+				}
+				else if(++EmuSettings.videoScanlineStyle >= SCANLINE_STYLE_LENGTH) {
+					EmuSettings.videoScanlines = false;
+					EmuSettings.videoScanlineStyle = SCANLINE_STYLE_CLASSIC;
+				}
+#else
 				EmuSettings.videoScanlines = !EmuSettings.videoScanlines;
+#endif
 				break;
 
 			case 6:
@@ -3929,7 +3941,12 @@ static int MenuSettingsVideo()
 #if defined(HW_RVL) || defined(HW_DOL) || defined(__WIIU__) || defined(__SWITCH__) || defined(__linux__)
 			sprintf (options.value[4], "%s", GetUpscaleFilterName(EmuSettings.videoUpscalingFilter));
 #endif
+#if defined(HW_RVL) || defined(HW_DOL)
+			static const char * const scanlineStyles[SCANLINE_STYLE_LENGTH] = { "Classic", "CRT Light", "CRT Medium", "CRT Dark" };
+			sprintf (options.value[5], "%s", EmuSettings.videoScanlines ? scanlineStyles[EmuSettings.videoScanlineStyle] : "Off");
+#else
 			sprintf (options.value[5], "%s", EmuSettings.videoScanlines ? "On" : "Off");
+#endif
 			sprintf (options.value[6], "%.2f%%, %.2f%%", EmuSettings.videoZoomHor*100, EmuSettings.videoZoomVert*100);
 			sprintf (options.value[7], "%d, %d", EmuSettings.videoXshift, EmuSettings.videoYshift);
 

@@ -196,6 +196,14 @@ enum {
 	LANG_LENGTH
 };
 
+enum {
+	SCANLINE_STYLE_CLASSIC = 0,	// every other line darkened by the same amount
+	SCANLINE_STYLE_CRT_LIGHT,	// lines close up as the picture gets brighter
+	SCANLINE_STYLE_CRT_MEDIUM,
+	SCANLINE_STYLE_CRT_DARK,
+	SCANLINE_STYLE_LENGTH
+};
+
 struct SEmuSettings{
 	int		saveMode;
 	int		loadDevice;
@@ -216,6 +224,7 @@ struct SEmuSettings{
 	bool	videoBilinearFilter;
 	int		videoHardwareSoften;
 	bool	videoScanlines;
+	int		videoScanlineStyle;	// SCANLINE_STYLE_*, GameCube / Wii only
 	int		videoUpscalingFilter;
 	float	videoZoomHor;
 	float	videoZoomVert;
